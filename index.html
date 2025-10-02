@@ -96,6 +96,76 @@
   </div>
 
 <script>
+
+// --- Audio (BGM + SFX) ---
+let __audioCtx=null, __masterGain=null;
+function __ensureAudio(){
+  if(__audioCtx) return;
+  __audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+  __masterGain = __audioCtx.createGain();
+  __masterGain.gain.value = 0.12; 
+  __masterGain.connect(__audioCtx.destination);
+}
+function __startPadOnce(){
+  __ensureAudio();
+  if(__startPadOnce._started) return; __startPadOnce._started = true;
+  const mkPad=(freq=160,amp=0.05,lf=0.07,depth=40,type='sine')=>{
+    const osc=__audioCtx.createOscillator(); osc.type=type; osc.frequency.value=freq;
+    const lfo=__audioCtx.createOscillator(); lfo.frequency.value=lf;
+    const lfg=__audioCtx.createGain(); lfg.gain.value=depth;
+    lfo.connect(lfg); lfg.connect(osc.frequency);
+    const g=__audioCtx.createGain(); g.gain.value=amp;
+    osc.connect(g); g.connect(__masterGain);
+    osc.start(); lfo.start();
+  };
+  mkPad(160,0.05,0.09,50,'sine'); mkPad(280,0.03,0.06,35,'triangle');
+}
+function __coinSfx(kind='sugar'){
+  __ensureAudio();
+  const base = kind==='golden' ? 1200 : (kind==='ari'? 900 : 720);
+  const t = __audioCtx.currentTime;
+  [['triangle', base, 0.12], ['sine', base*1.25, 0.12], ['sine', base*1.5, 0.10]].forEach(([type,f,d],i)=>{
+    const osc = __audioCtx.createOscillator();
+    const g = __audioCtx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.22, t+0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+d);
+    osc.type=type; osc.frequency.setValueAtTime(f, t);
+    osc.connect(g); g.connect(__masterGain);
+    osc.start(t + i*0.01); osc.stop(t + d + 0.05 + i*0.01);
+  });
+  const nBuf = __audioCtx.createBuffer(1, 2205, __audioCtx.sampleRate);
+  const data = nBuf.getChannelData(0);
+  for(let i=0;i<data.length;i++){ data[i] = (Math.random()*2-1) * (1 - i/data.length); }
+  const src = __audioCtx.createBufferSource(); src.buffer=nBuf;
+  const g2 = __audioCtx.createGain(); g2.gain.value= kind==='golden'?0.08:0.05; src.connect(g2); g2.connect(__masterGain);
+  src.start();
+}
+function __hitSfx(){
+  __ensureAudio();
+  const noiseBuf = __audioCtx.createBuffer(1, __audioCtx.sampleRate*0.25, __audioCtx.sampleRate);
+  const d = noiseBuf.getChannelData(0);
+  for(let i=0;i<d.length;i++){ d[i] = (Math.random()*2-1) * (1 - i/d.length); }
+  const noise = __audioCtx.createBufferSource(); noise.buffer = noiseBuf;
+  const ng = __audioCtx.createGain();
+  ng.gain.setValueAtTime(0, __audioCtx.currentTime);
+  ng.gain.linearRampToValueAtTime(0.3, __audioCtx.currentTime + 0.01);
+  ng.gain.exponentialRampToValueAtTime(0.0001, __audioCtx.currentTime + 0.25);
+  noise.connect(ng); ng.connect(__masterGain);
+  noise.start();
+  const osc = __audioCtx.createOscillator();
+  const og = __audioCtx.createGain();
+  og.gain.setValueAtTime(0, __audioCtx.currentTime);
+  og.gain.linearRampToValueAtTime(0.25, __audioCtx.currentTime + 0.01);
+  og.gain.exponentialRampToValueAtTime(0.0001, __audioCtx.currentTime + 0.35);
+  osc.type='sawtooth';
+  const t0 = __audioCtx.currentTime;
+  osc.frequency.setValueAtTime(600, t0);
+  osc.frequency.exponentialRampToValueAtTime(120, t0+0.35);
+  osc.connect(og); og.connect(__masterGain);
+  osc.start(); osc.stop(t0+0.36);
+}
+
 (()=>{
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
@@ -247,7 +317,7 @@
       for(const o of obstacles){ if(ant.dash>0) continue; if(hitObstacle(o)) gameOver(); }
       for(let i=items.length-1;i>=0;i--){
         const it=items[i];
-        if(circleHitAnt(it.x,it.y,it.r)){ score += it.type==='sugar'?5:(it.type==='ari'?10:100); items.splice(i,1); }
+        if(circleHitAnt(it.x,it.y,it.r)){ score += it.type==='sugar'?5:(it.type==='ari'?10:100); try{ __coinSfx(it.type); }catch(e){} items.splice(i,1); }
       }
       score += dt*1.1; scoreEl.textContent = Math.floor(score);
       if(score> milestone+100){ milestone=Math.floor(score/100)*100; popup(`Milestone: ${milestone} pts! ${milestone>=500?'👑':'🐜'}`); }
@@ -300,7 +370,7 @@
   function drawPopup(){ if(popT<=0) return; popT -= 0.016; ctx.globalAlpha=Math.max(0,Math.min(1,popT)); ctx.fillStyle='rgba(0,0,0,.5)'; ctx.fillRect(W/2-160,60,320,36); ctx.strokeStyle='#ffa94d'; ctx.strokeRect(W/2-160,60,320,36); ctx.fillStyle='#fff'; ctx.font='bold 18px Inter, Arial'; ctx.textAlign='center'; ctx.fillText(popMsg,W/2,83); ctx.globalAlpha=1; }
 
   function gameOver(){
-    running=false; finalScoreEl.textContent = Math.floor(score);
+    try{ __hitSfx(); }catch(e){} running=false; finalScoreEl.textContent = Math.floor(score);
     best = Math.max(best, Math.floor(score)); localStorage.setItem('acr_best', best); bestEl.textContent = best;
     over.classList.remove('hidden');
   }
@@ -314,7 +384,9 @@
   };
 
   // UI
-  playBtn.onclick=()=>{ start.classList.add('hidden'); reset(); startMusic(); };
+  playBtn.onclick=()=>{ start.classList.add('hidden'); reset(); startMusic(); 
+  try{ __startPadOnce(); }catch(e){}
+};
   howBtn.onclick=()=>{ start.classList.add('hidden'); how.classList.remove('hidden'); };
   backBtn.onclick=()=>{ how.classList.add('hidden'); start.classList.remove('hidden'); };
   restartBtn.onclick=()=>{ over.classList.add('hidden'); reset(); };
